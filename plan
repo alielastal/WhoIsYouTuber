@@ -1,0 +1,431 @@
+خطة تطوير موقع WhoIsYouTuber.ai
+نظرة عامة على المشروع
+موقع ويب لتحليل قنوات اليوتيوب باستخدام الذكاء الاصطناعي. يقوم بتحليل المحتوى، تصنيف القناة، تحليل المشاعر، وإنشاء تقرير شخصية شامل لليوتيوبر.
+التقنيات المستخدمة
+Frontend & Backend: Next.js 14 (App Router)
+Database: MySQL + Prisma ORM
+APIs: YouTube Data API v3, OpenAI API, Claude API (fallback)
+Styling: Tailwind CSS (تصميم أزرق/أبيض، RTL للعربية)
+Language: العربية فقط (مبدئياً)
+المرحلة 1: إعداد المشروع وقاعدة البيانات
+1.1 إنشاء مشروع Next.js
+npx create-next-app@latest . --typescript --tailwind --app --src-dir
+1.2 تثبيت المكتبات الأساسية
+npm install @prisma/client mysql2
+npm install -D prisma
+npm install zod axios
+npm install openai @anthropic-ai/sdk
+1.3 إعداد Prisma والبنية الأساسية
+ملف: prisma/schema.prisma
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Channel {
+  id              String    @id @default(uuid())
+  youtubeId       String    @unique
+  title           String    @db.Text
+  description     String?   @db.Text
+  customUrl       String?
+  subscriberCount Int?
+  videoCount      Int?
+  viewCount       BigInt?
+  thumbnailUrl    String?   @db.Text
+  publishedAt     DateTime?
+  lastAnalyzedAt  DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  analyses        Analysis[]
+  videos          Video[]
+  comments        Comment[]
+
+  @@index([youtubeId])
+}
+
+model Analysis {
+  id                String   @id @default(uuid())
+  channelId         String
+
+  // التصنيفات
+  topicCategory     String   // Tech, Entertainment, Educational, Lifestyle
+  youtuberStyle     String   // Funny, Serious, Motivational, Educational
+  sentimentScore    Float    // -1.0 to 1.0
+  sentimentLabel    String   // Positive, Negative, Neutral
+
+  // تحليل الشخصية
+  personalityTraits Json     // {outgoing: 0.8, humor: 0.7, ...}
+  mainTopics        Json     // ["تقنية", "برمجة", ...]
+  targetAudience    String   @db.Text
+  fullReport        String   @db.Text // التقرير الكامل بالعربية
+
+  // الإحصائيات
+  videosAnalyzed    Int
+  commentsAnalyzed  Int
+
+  createdAt         DateTime @default(now())
+  expiresAt         DateTime // للتخزين المؤقت (7 أيام)
+
+  channel           Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
+  @@index([expiresAt])
+}
+
+model Video {
+  id              String    @id @default(uuid())
+  channelId       String
+  youtubeId       String    @unique
+  title           String    @db.Text
+  description     String?   @db.Text
+  publishedAt     DateTime
+  viewCount       Int?
+  likeCount       Int?
+  commentCount    Int?
+  thumbnailUrl    String?   @db.Text
+
+  createdAt       DateTime  @default(now())
+
+  channel         Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  comments        Comment[]
+
+  @@index([channelId])
+  @@index([youtubeId])
+}
+
+model Comment {
+  id              String   @id @default(uuid())
+  channelId       String
+  videoId         String
+  text            String   @db.Text
+  authorName      String
+  likeCount       Int?
+  publishedAt     DateTime
+
+  createdAt       DateTime @default(now())
+
+  channel         Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  video           Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
+  @@index([videoId])
+}
+
+model ApiCache {
+  id        String   @id @default(uuid())
+  cacheKey  String   @unique
+  response  Json
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([cacheKey])
+  @@index([expiresAt])
+}
+
+model SearchHistory {
+  id          String   @id @default(uuid())
+  query       String
+  channelId   String?
+  ipAddress   String?
+  userAgent   String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([ipAddress])
+}
+1.4 متغيرات البيئة
+ملف: .env
+# Database
+DATABASE_URL="mysql://username:password@localhost:3306/whoisyoutuber"
+
+# YouTube API
+YOUTUBE_API_KEY="your_youtube_api_key_here"
+
+# OpenAI API
+OPENAI_API_KEY="your_openai_api_key_here"
+
+# Claude API (optional fallback)
+ANTHROPIC_API_KEY="your_anthropic_api_key_here"
+
+# Application
+NODE_ENV="development"
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+المرحلة 2: البنية الأساسية والخدمات
+2.1 هيكل المجلدات
+/home/pc/Documents/Claude Apps/WhoIsYouTuber/
+├── prisma/
+│   └── schema.prisma
+├── src/
+│   ├── app/
+│   │   ├── api/
+│   │   │   └── analyze/
+│   │   │       └── route.ts           # API الرئيسي للتحليل
+│   │   ├── layout.tsx                 # Layout رئيسي مع RTL
+│   │   └── page.tsx                   # الصفحة الرئيسية
+│   ├── components/
+│   │   ├── SearchBar.tsx              # مربع البحث
+│   │   ├── AnalysisCard.tsx           # بطاقة نتائج التحليل
+│   │   ├── LoadingSpinner.tsx         # مؤشر التحميل
+│   │   └── ErrorMessage.tsx           # رسائل الخطأ
+│   ├── lib/
+│   │   ├── api/
+│   │   │   ├── youtube.ts             # YouTube Data API client
+│   │   │   ├── openai.ts              # OpenAI API client
+│   │   │   └── claude.ts              # Claude API client (fallback)
+│   │   ├── services/
+│   │   │   ├── channelAnalyzer.ts     # المنسق الرئيسي للتحليل
+│   │   │   ├── dataCollector.ts       # جمع البيانات من YouTube
+│   │   │   ├── sentimentAnalyzer.ts   # تحليل المشاعر
+│   │   │   ├── topicClassifier.ts     # تصنيف المواضيع
+│   │   │   └── reportGenerator.ts     # إنشاء التقرير النهائي
+│   │   ├── utils/
+│   │   │   ├── validation.ts          # التحقق من المدخلات (Zod)
+│   │   │   ├── cache.ts               # إدارة التخزين المؤقت
+│   │   │   ├── rateLimit.ts           # تحديد معدل الطلبات
+│   │   │   └── arabic.ts              # معالجة النصوص العربية
+│   │   └── prisma.ts                  # Prisma client singleton
+│   └── types/
+│       └── index.ts                   # TypeScript types
+├── .env
+├── .env.example
+├── .gitignore
+├── next.config.js
+├── tailwind.config.ts
+├── tsconfig.json
+└── package.json
+2.2 الملفات الحرجة للتنفيذ
+2.2.1 YouTube API Client
+ملف: src/lib/api/youtube.ts المسؤوليات:
+جلب معلومات القناة (عنوان، وصف، إحصائيات)
+جلب قائمة الفيديوهات (آخر 30 فيديو)
+جلب التعليقات (200 تعليق كعينة)
+إدارة حصة الـ API (10,000 وحدة/يوم)
+التخزين المؤقت لتقليل الطلبات
+2.2.2 OpenAI API Client
+ملف: src/lib/api/openai.ts المسؤوليات:
+استخراج الكلمات المفتاحية (GPT-3.5 Turbo)
+تصنيف الموضوعات والأسلوب (GPT-3.5 Turbo)
+تحليل المشاعر (GPT-3.5 Turbo)
+إنشاء تقرير الشخصية النهائي (GPT-4 Turbo)
+معالجة النصوص العربية
+2.2.3 Channel Analyzer Service
+ملف: src/lib/services/channelAnalyzer.ts المنسق الرئيسي - يدير سير العمل الكامل:
+// الوظيفة الرئيسية
+async function analyzeChannel(channelInput: string): Promise<AnalysisResult> {
+  // 1. استخراج معرف القناة من URL أو الاسم
+  // 2. التحقق من وجود تحليل مخزن حديث (< 7 أيام)
+  // 3. إذا لم يوجد، جمع البيانات من YouTube
+  // 4. تحليل المحتوى (كلمات مفتاحية، موضوعات)
+  // 5. تحليل المشاعر
+  // 6. تصنيف القناة والأسلوب
+  // 7. إنشاء تقرير الشخصية
+  // 8. حفظ النتائج في قاعدة البيانات
+  // 9. إرجاع النتائج
+}
+2.2.4 API Route
+ملف: src/app/api/analyze/route.ts
+export async function POST(request: Request) {
+  // 1. التحقق من rate limiting
+  // 2. التحقق من صحة المدخلات
+  // 3. استدعاء channelAnalyzer
+  // 4. إرجاع النتائج أو أخطاء
+}
+المرحلة 3: الواجهة الأمامية (UI)
+3.1 التصميم
+نظام الألوان: أزرق (#3B82F6) وأبيض (#FFFFFF)
+الخطوط: خطوط عربية صغيرة (Cairo, Tajawal من Google Fonts)
+Layout: RTL (من اليمين لليسار)
+نظام البطاقات: Card-based layout لعرض النتائج
+3.2 الصفحة الرئيسية
+ملف: src/app/page.tsx المكونات:
+Header: شعار الموقع "WhoIsYouTuber.ai"
+SearchBar: مربع بحث كبير في المنتصف
+Placeholder: "أدخل اسم القناة أو رابط يوتيوب..."
+زر "تحليل القناة"
+روابط مهمة: (من نحن، كيف يعمل، سياسة الخصوصية)
+AnalysisResults: عرض النتائج بعد التحليل
+3.3 بطاقة نتائج التحليل
+ملف: src/components/AnalysisCard.tsx تعرض:
+معلومات القناة: صورة، اسم، عدد المشتركين
+التصنيف: الموضوع والأسلوب
+تحليل المشاعر: (إيجابي/سلبي/محايد) مع نسبة مئوية
+سمات الشخصية: قائمة بالسمات الرئيسية
+المواضيع الرئيسية: علامات (tags) للمواضيع
+الجمهور المستهدف: وصف مختصر
+التقرير الكامل: نص طويل قابل للتوسع
+خطة التنفيذ التفصيلية
+الأسبوع 1: الإعداد والبنية الأساسية
+ إنشاء مشروع Next.js
+ تثبيت المكتبات
+ إعداد قاعدة البيانات MySQL
+ إنشاء schema في Prisma
+ تشغيل migrations
+ إعداد ملفات البيئة (.env)
+ إنشاء هيكل المجلدات
+ إعداد TypeScript types
+الأسبوع 2: الخدمات الخلفية (Backend Services)
+ YouTube API Client (src/lib/api/youtube.ts)
+دالة جلب معلومات القناة
+دالة جلب الفيديوهات
+دالة جلب التعليقات
+إدارة التخزين المؤقت
+ OpenAI API Client (src/lib/api/openai.ts)
+دالة استخراج الكلمات المفتاحية
+دالة تصنيف الموضوعات
+دالة تحليل المشاعر
+دالة إنشاء التقرير
+ Claude API Client (src/lib/api/claude.ts) - اختياري
+ Data Collector Service (src/lib/services/dataCollector.ts)
+ Utilities (validation, cache, rate limiting, arabic helpers)
+الأسبوع 3: خدمات التحليل و API Routes
+ Sentiment Analyzer (src/lib/services/sentimentAnalyzer.ts)
+ Topic Classifier (src/lib/services/topicClassifier.ts)
+ Report Generator (src/lib/services/reportGenerator.ts)
+ Channel Analyzer (المنسق الرئيسي) (src/lib/services/channelAnalyzer.ts)
+ API Route الرئيسي (src/app/api/analyze/route.ts)
+ اختبار الـ APIs بـ Postman أو Thunder Client
+الأسبوع 4: الواجهة الأمامية (Frontend)
+ إعداد Tailwind RTL config
+ إضافة خطوط عربية (Google Fonts)
+ Layout رئيسي (src/app/layout.tsx)
+ الصفحة الرئيسية (src/app/page.tsx)
+ SearchBar Component
+ AnalysisCard Component
+ LoadingSpinner Component
+ ErrorMessage Component
+ دمج Frontend مع Backend API
+ معالجة الحالات (loading, success, error)
+الأسبوع 5: الاختبار والتحسين
+ اختبار شامل للموقع
+ تحسين الأداء (caching, lazy loading)
+ معالجة الأخطاء الشائعة
+ تحسين الواجهة العربية
+ تحسين سرعة الاستجابة
+ اختبار على قنوات مختلفة
+الأسبوع 6: النشر (Deployment)
+ إعداد قاعدة بيانات للإنتاج (PlanetScale أو Railway)
+ النشر على Vercel
+ ضبط متغيرات البيئة في Vercel
+ اختبار نهائي في بيئة الإنتاج
+ مراقبة الأداء والأخطاء
+استراتيجية MVP vs الميزات الكاملة
+MVP (النموذج الأولي) - يُبنى أولاً:
+✅ تضمينه في المرحلة الأولى:
+بحث بسيط بالاسم أو URL
+جمع بيانات أساسية (30 فيديو، 200 تعليق)
+4 تصنيفات رئيسية للموضوعات
+4 أنماط رئيسية لليوتيوبر
+تحليل مشاعر بسيط (إيجابي/سلبي/محايد)
+تقرير نصي بالشخصية
+تخزين مؤقت لـ 7 أيام
+واجهة عربية بسيطة
+عرض بالبطاقات
+ميزات ما بعد MVP - تُضاف لاحقاً:
+⏭️ للمراحل القادمة:
+حسابات المستخدمين والمصادقة
+مقارنة بين قناتين
+رسوم بيانية وإحصائيات متقدمة
+تحليل الاتجاهات التاريخية
+تصدير التقرير كـ PDF
+نظام تقييم للتحليلات
+دعم اللغة الإنجليزية
+تحليل أعمق (نصوص الفيديوهات، الترجمة)
+توقعات نمو القناة
+تحليل المنافسين
+اعتبارات الأمان والأداء
+الأمان:
+API Keys: تخزين آمن في متغيرات البيئة، عدم التعرض في الكود الأمامي
+Rate Limiting: 5 طلبات/دقيقة لكل IP (MVP)
+Input Validation: استخدام Zod لفحص جميع المدخلات
+SQL Injection: حماية تلقائية عبر Prisma ORM
+XSS Protection: تنقية المدخلات النصية
+الأداء:
+Multi-level Caching:
+Database cache (7 أيام للتحليلات)
+API response cache (24 ساعة لاستجابات YouTube)
+Lazy Loading: تحميل الصور والمكونات عند الحاجة
+Optimistic UI: عرض مؤشر تحميل مباشرة
+YouTube API Quota Management: تحديد عدد الفيديوهات والتعليقات
+AI Cost Optimization: استخدام GPT-3.5 للمهام البسيطة، GPT-4 للتقرير النهائي فقط
+معالجة اللغة العربية:
+RTL Layout: dir="rtl" في HTML
+خطوط عربية: Cairo, Tajawal
+معالجة النصوص: إزالة التشكيل، تنظيف الأحرف الخاصة
+AI Prompts: كتابة prompts بالإنجليزية، طلب الرد بالعربية
+Unicode: دعم كامل لـ UTF-8
+التحديات المحتملة والحلول
+1. حدود YouTube API (Quotas)
+المشكلة: 10,000 وحدة/يوم فقط الحل:
+تخزين مؤقت قوي (7 أيام)
+تحديد عينة البيانات (30 فيديو، 200 تعليق)
+استخدام pagination فقط عند الحاجة
+2. تكلفة OpenAI API
+المشكلة: GPT-4 مكلف الحل:
+استخدام GPT-3.5 Turbo للمهام البسيطة
+GPT-4 فقط للتقرير النهائي
+prompts محسّنة لتقليل tokens
+3. دقة تحليل النصوص العربية
+المشكلة: بعض NLP tools ضعيفة مع العربية الحل:
+الاعتماد على GPT-4 (ممتاز مع العربية)
+كتابة prompts واضحة باللغة الإنجليزية
+طلب مخرجات بالعربية الفصحى
+4. وقت التحليل الطويل
+المشكلة: قد يستغرق التحليل 20-60 ثانية الحل:
+عرض مؤشر تحميل مع رسائل تقدم
+مستقبلاً: معالجة غير متزامنة (async jobs)
+استخدام Cache لتسريع الطلبات المتكررة
+ملخص الملفات الحرجة
+الأهم (البنية التحتية):
+prisma/schema.prisma - قاعدة البيانات
+src/lib/prisma.ts - Prisma client
+.env - متغيرات البيئة
+الخدمات الأساسية:
+src/lib/api/youtube.ts - YouTube client
+src/lib/api/openai.ts - OpenAI client
+src/lib/services/channelAnalyzer.ts - المنسق الرئيسي
+API و Routing:
+src/app/api/analyze/route.ts - نقطة الدخول الرئيسية
+الواجهة الأمامية:
+src/app/layout.tsx - Layout مع RTL
+src/app/page.tsx - الصفحة الرئيسية
+src/components/SearchBar.tsx - مربع البحث
+src/components/AnalysisCard.tsx - بطاقة النتائج
+المساعدات:
+src/lib/utils/validation.ts - Zod schemas
+src/lib/utils/cache.ts - إدارة Cache
+src/lib/utils/rateLimit.ts - Rate limiting
+src/lib/utils/arabic.ts - معالجة النصوص العربية
+البدء في التطوير
+الأوامر الأساسية:
+# 1. إنشاء المشروع
+cd "/home/pc/Documents/Claude Apps/WhoIsYouTuber"
+npx create-next-app@latest . --typescript --tailwind --app --src-dir
+
+# 2. تثبيت المكتبات
+npm install @prisma/client mysql2 zod axios openai @anthropic-ai/sdk
+npm install -D prisma
+
+# 3. تهيئة Prisma
+npx prisma init
+
+# 4. إنشاء قاعدة البيانات
+# (إنشاء يدوي في MySQL: CREATE DATABASE whoisyoutuber;)
+
+# 5. تشغيل migrations
+npx prisma migrate dev --name init
+
+# 6. تشغيل المشروع محلياً
+npm run dev
+الخطوات التالية بعد الموافقة:
+تنفيذ الإعداد الأولي (الأسبوع 1)
+بناء الخدمات الخلفية (الأسبوع 2-3)
+تطوير الواجهة الأمامية (الأسبوع 4)
+الاختبار والتحسين (الأسبوع 5)
+النشر (الأسبوع 6)
+الخلاصة
+هذه الخطة توفر مسار واضح لبناء MVP قوي لـ "WhoIsYouTuber.ai" خلال 4-6 أسابيع. التركيز على الوظائف الأساسية أولاً، مع إمكانية التوسع لاحقاً. البنية المعمارية قابلة للتطوير وتدعم إضافة ميزات جديدة بسهولة. جاهز للبدء في التنفيذ! 🚀

@@ -1,0 +1,121 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Channel {
+  id              String    @id @default(uuid())
+  youtubeId       String    @unique
+  title           String    @db.Text
+  description     String?   @db.Text
+  customUrl       String?
+  subscriberCount Int?
+  videoCount      Int?
+  viewCount       BigInt?
+  thumbnailUrl    String?   @db.Text
+  publishedAt     DateTime?
+  lastAnalyzedAt  DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  analyses        Analysis[]
+  videos          Video[]
+  comments        Comment[]
+
+  @@index([youtubeId])
+}
+
+model Analysis {
+  id                String   @id @default(uuid())
+  channelId         String
+
+  // التصنيفات
+  topicCategory     String   // Tech, Entertainment, Educational, Lifestyle
+  youtuberStyle     String   // Funny, Serious, Motivational, Educational
+  sentimentScore    Float    // -1.0 to 1.0
+  sentimentLabel    String   // Positive, Negative, Neutral
+
+  // تحليل الشخصية
+  personalityTraits Json     // {outgoing: 0.8, humor: 0.7, ...}
+  mainTopics        Json     // ["تقنية", "برمجة", ...]
+  targetAudience    String   @db.Text
+  fullReport        String   @db.Text // التقرير الكامل بالعربية
+
+  // الإحصائيات
+  videosAnalyzed    Int
+  commentsAnalyzed  Int
+
+  createdAt         DateTime @default(now())
+  expiresAt         DateTime // للتخزين المؤقت (7 أيام)
+
+  channel           Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
+  @@index([expiresAt])
+}
+
+model Video {
+  id              String    @id @default(uuid())
+  channelId       String
+  youtubeId       String    @unique
+  title           String    @db.Text
+  description     String?   @db.Text
+  publishedAt     DateTime
+  viewCount       Int?
+  likeCount       Int?
+  commentCount    Int?
+  thumbnailUrl    String?   @db.Text
+
+  createdAt       DateTime  @default(now())
+
+  channel         Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  comments        Comment[]
+
+  @@index([channelId])
+  @@index([youtubeId])
+}
+
+model Comment {
+  id              String   @id @default(uuid())
+  channelId       String
+  videoId         String
+  text            String   @db.Text
+  authorName      String
+  likeCount       Int?
+  publishedAt     DateTime
+
+  createdAt       DateTime @default(now())
+
+  channel         Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  video           Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([channelId])
+  @@index([videoId])
+}
+
+model ApiCache {
+  id        String   @id @default(uuid())
+  cacheKey  String   @unique
+  response  Json
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([cacheKey])
+  @@index([expiresAt])
+}
+
+model SearchHistory {
+  id          String   @id @default(uuid())
+  query       String
+  channelId   String?
+  ipAddress   String?
+  userAgent   String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([ipAddress])
+}

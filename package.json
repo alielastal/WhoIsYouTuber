@@ -1,0 +1,39 @@
+{
+  "name": "whoisyoutuber",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "postinstall": "prisma generate",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.71.0",
+    "@prisma/client": "^5.22.0",
+    "axios": "^1.13.2",
+    "bootstrap": "^5.3.2",
+    "mysql2": "^3.15.3",
+    "next": "^16.0.6",
+    "openai": "^6.9.1",
+    "react": "^19.2.0",
+    "react-bootstrap": "^2.10.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "prisma": "^5.22.0",
+    "typescript": "^5.9.3"
+  }
+}
